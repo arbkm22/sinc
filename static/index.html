@@ -3,27 +3,28 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SyncSpeaker</title>
+  <title>SyncSpeaker — YouTube Edition</title>
   <style>
     * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
     body {
-      margin: 0; padding: 20px; background: #0f172a; color: #f8fafc;
+      margin: 0; padding: 16px; background: #0f172a; color: #f8fafc;
       display: flex; justify-content: center; min-height: 100vh;
     }
     .card {
-      width: 100%; max-width: 440px; background: #1e293b; border-radius: 16px;
-      padding: 24px; box-shadow: 0 10px 30px rgba(0,0,0,0.4); height: fit-content;
+      width: 100%; max-width: 500px; background: #1e293b; border-radius: 16px;
+      padding: 20px; box-shadow: 0 10px 30px rgba(0,0,0,0.4); height: fit-content;
     }
-    h1 { margin: 0 0 6px; font-size: 1.5rem; }
-    .sub { color: #94a3b8; font-size: 0.9rem; margin-bottom: 20px; }
-    .row { display: flex; gap: 10px; align-items: center; margin-bottom: 14px; }
+    h1 { margin: 0 0 4px; font-size: 1.45rem; }
+    .sub { color: #94a3b8; font-size: 0.88rem; margin-bottom: 16px; }
+    .row { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; }
     input[type="text"] {
-      flex: 1; padding: 12px; border-radius: 10px; border: 1px solid #334155;
-      background: #0f172a; color: #fff; font-size: 1rem; text-transform: uppercase;
+      flex: 1; padding: 11px 12px; border-radius: 10px; border: 1px solid #334155;
+      background: #0f172a; color: #fff; font-size: 0.95rem; min-width: 0;
     }
     button {
-      padding: 12px 16px; border: none; border-radius: 10px; font-weight: 600;
-      cursor: pointer; font-size: 0.95rem; background: #3b82f6; color: white;
+      padding: 11px 14px; border: none; border-radius: 10px; font-weight: 600;
+      cursor: pointer; font-size: 0.92rem; background: #3b82f6; color: white;
+      white-space: nowrap;
     }
     button:hover { background: #2563eb; }
     button.secondary { background: #334155; }
@@ -34,88 +35,94 @@
     .hidden { display: none; }
     .badge {
       display: inline-block; padding: 4px 10px; border-radius: 999px;
-      background: #0f172a; color: #38bdf8; font-size: 0.8rem; margin-bottom: 8px;
+      background: #0f172a; color: #38bdf8; font-size: 0.8rem; margin-bottom: 6px;
     }
     .box {
-      background: #0f172a; padding: 14px; border-radius: 12px; margin: 14px 0;
+      background: #0f172a; padding: 14px; border-radius: 12px; margin: 12px 0;
     }
-    .track-name { font-weight: 600; margin-bottom: 8px; word-break: break-all; }
+    .video-wrap {
+      width: 100%; aspect-ratio: 16 / 9; background: #020617;
+      border-radius: 10px; overflow: hidden; margin-bottom: 12px;
+      display: flex; align-items: center; justify-content: center; color: #64748b;
+      font-size: 0.9rem;
+    }
+    .video-wrap iframe { width: 100%; height: 100%; border: 0; }
     input[type="range"] { width: 100%; accent-color: #3b82f6; }
     .time-row {
       display: flex; justify-content: space-between; font-size: 0.8rem; color: #94a3b8;
     }
-    .status { font-size: 0.82rem; color: #cbd5e1; margin-top: 6px; line-height: 1.4; }
+    .status { font-size: 0.82rem; color: #cbd5e1; margin-top: 4px; }
     .nudge-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
   </style>
 </head>
 <body>
-  <!-- Tiny silent WAV used to unlock iOS/Android speaker session -->
-  <audio id="silentAudio" playsinline
-    src="data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA">
-  </audio>
-
   <div class="card">
     <h1>🔊 SyncSpeaker</h1>
-    <div class="sub">Turn nearby phones into one synced speaker system</div>
+    <div class="sub">Play synced YouTube music & videos across nearby phones</div>
 
     <!-- Step 1: Join Screen -->
     <div id="joinSection">
       <div class="row">
-        <input id="roomInput" type="text" value="PARTY" placeholder="Room Code" />
-        <button id="joinBtn" class="green">Join & Enable Audio</button>
+        <input id="roomInput" type="text" value="PARTY" placeholder="Room Code" style="text-transform:uppercase;" />
+        <button id="joinBtn" class="green">Join Room</button>
       </div>
-      <p class="sub">Tip: Connect all phones to the same Wi-Fi or hotspot for tightest sync.</p>
+      <p class="sub">Connect all phones to the same Wi-Fi or hotspot for the best sync.</p>
     </div>
 
-    <!-- Step 2: Room Controls -->
+    <!-- Step 2: Room Screen -->
     <div id="roomSection" class="hidden">
       <div class="badge" id="roomBadge">Room: PARTY • 1 device</div>
       <div class="status" id="syncStatus">Syncing clock...</div>
-      <div class="status" id="debugStatus" style="color:#94a3b8;">Audio: initializing...</div>
+      <div class="status" id="driftStatus" style="color:#94a3b8;">Waiting for YouTube link...</div>
 
-      <!-- Warning banner if mobile browser suspends audio -->
-      <button id="unlockBanner" class="warn hidden" style="width:100%; margin-top:10px;">
-        🔇 Mobile browser paused audio — Tap here to unmute!
-      </button>
-
-      <!-- Upload Audio -->
+      <!-- Paste YouTube Link -->
       <div class="box">
-        <div style="font-size:0.85rem; color:#94a3b8; margin-bottom:8px;">Upload a song (MP3 / WAV / M4A)</div>
+        <div style="font-size:0.83rem; color:#94a3b8; margin-bottom:8px;">Paste any YouTube / YouTube Music link</div>
         <div class="row" style="margin-bottom:0;">
-          <input type="file" id="fileInput" accept="audio/*" style="width:100%; font-size:0.85rem;" />
-          <button id="uploadBtn" class="secondary">Upload</button>
+          <input id="ytUrlInput" type="text" placeholder="https://youtu.be/..." />
+          <button id="loadBtn">Load</button>
         </div>
       </div>
 
-      <!-- Player -->
+      <!-- Mobile Autoplay Helper Banner -->
+      <button id="tapToSyncBtn" class="warn hidden" style="width:100%; margin-bottom:10px;">
+        ▶ Tap here to start & sync audio on this phone!
+      </button>
+
+      <!-- Embedded YouTube Player + Controls -->
       <div class="box">
-        <div class="track-name" id="trackName">No track loaded yet</div>
-        <input type="range" id="seekBar" min="0" max="100" value="0" step="0.1" disabled />
+        <div class="video-wrap" id="videoWrap">
+          <div id="ytPlaceholder">Paste a YouTube link above to start</div>
+          <div id="ytPlayer" class="hidden"></div>
+        </div>
+
+        <input type="range" id="seekBar" min="0" max="100" value="0" step="0.5" disabled />
         <div class="time-row">
           <span id="curTime">0:00</span>
           <span id="durTime">0:00</span>
         </div>
-        <div class="row" style="margin-top:14px; margin-bottom:0;">
+
+        <div class="row" style="margin-top:12px; margin-bottom:0;">
           <button id="playBtn" class="green" style="flex:1;" disabled>▶ Play All</button>
           <button id="pauseBtn" class="secondary" style="flex:1;" disabled>⏸ Pause</button>
         </div>
       </div>
 
-      <!-- Per-Device Fine Tune & Audio Test -->
+      <!-- Fine-Tune Hardware Sync -->
       <div class="box">
-        <div style="font-size:0.85rem; color:#94a3b8; margin-bottom:8px;">
-          Echo? Fine-tune this phone's sync:
+        <div style="font-size:0.83rem; color:#94a3b8; margin-bottom:8px;">
+          Echo? Fine-tune this phone's offset:
         </div>
         <div class="nudge-row">
-          <button id="earlierBtn" class="secondary">−10 ms (Earlier)</button>
+          <button id="earlierBtn" class="secondary">−25 ms (Earlier)</button>
           <strong id="nudgeLabel">0 ms</strong>
-          <button id="laterBtn" class="secondary">+10 ms (Later)</button>
+          <button id="laterBtn" class="secondary">+25 ms (Later)</button>
         </div>
         <div class="row" style="margin-top:10px; margin-bottom:0;">
-          <button id="testSoundBtn" class="secondary" style="flex:1; font-size:0.85rem;">
-            🔊 Test Sound
+          <button id="forceSyncBtn" class="secondary" style="flex:1; font-size:0.85rem;">
+            🎯 Snap to Sync Now
           </button>
-          <button id="resyncBtn" class="secondary" style="flex:1; font-size:0.85rem;">
+          <button id="resyncClockBtn" class="secondary" style="flex:1; font-size:0.85rem;">
             🔄 Re-Sync Clock
           </button>
         </div>
@@ -123,32 +130,35 @@
     </div>
   </div>
 
+  <!-- Official YouTube IFrame API -->
+  <script src="https://www.youtube.com/iframe_api"></script>
   <script>
     let ws = null;
     let roomId = "PARTY";
-    let audioCtx = null;
-    let audioBuffer = null;
-    let currentSource = null;
-    let loadedTrackUrl = null;
-    let latestState = null;
-    let lastPlaybackKey = null;
+    let ytApiReady = false;
+    let player = null;
+    let playerReady = false;
+    let loadedVideoId = null;
 
-    // Clock synchronization variables
+    let latestState = null;
+    let lastActionKey = null;
+
+    // Clock sync & drift control
     let clockOffsetMs = 0;
     let clockSynced = false;
     let manualNudgeMs = 0;
     let pingSamples = [];
     let isSeeking = false;
 
+    let scheduledPlayTimer = null;
+    let rateResetTimer = null;
+    let rateCorrecting = false;
+    let lastHardSeekAt = 0;
+
     const $ = (id) => document.getElementById(id);
 
-    function localNow() {
-      return performance.now();
-    }
-
-    function serverNow() {
-      return localNow() + clockOffsetMs;
-    }
+    function localNow() { return performance.now(); }
+    function serverNow() { return localNow() + clockOffsetMs; }
 
     function formatTime(sec) {
       if (!sec || isNaN(sec) || sec < 0) return "0:00";
@@ -157,88 +167,85 @@
       return `${m}:${s}`;
     }
 
-    function updateDebug(extra = "") {
-      const ctxState = audioCtx ? audioCtx.state : "none";
-      const bufState = audioBuffer ? "ready" : "none";
-      $("debugStatus").textContent =
-        `Audio: ${ctxState} | Clock: ${clockSynced ? "synced" : "waiting"} | Track: ${bufState}${extra ? " | " + extra : ""}`;
+    // Called automatically by YouTube API script
+    window.onYouTubeIframeAPIReady = () => {
+      ytApiReady = true;
+      if (latestState && latestState.video_id && !player) {
+        initPlayer(latestState.video_id);
+      }
+    };
 
-      if (audioCtx && audioCtx.state !== "running") {
-        $("unlockBanner").classList.remove("hidden");
-      } else {
-        $("unlockBanner").classList.add("hidden");
+    function initPlayer(videoId) {
+      if (!ytApiReady || player) return;
+      loadedVideoId = videoId;
+      $("ytPlaceholder").classList.add("hidden");
+      $("ytPlayer").classList.remove("hidden");
+
+      player = new YT.Player("ytPlayer", {
+        videoId: videoId,
+        playerVars: {
+          playsinline: 1,       // Prevents iPhone from forcing fullscreen
+          rel: 0,
+          modestbranding: 1,
+          controls: 1,
+          disablekb: 1
+        },
+        events: {
+          onReady: () => {
+            playerReady = true;
+            enablePlayerButtons();
+            if (latestState) applyRoomState(latestState, true);
+          },
+          onStateChange: onPlayerStateChange,
+          onError: (e) => {
+            if (e.data === 101 || e.data === 150) {
+              $("driftStatus").textContent = "❌ Owner disabled embedding on this video. Try a lyric/audio upload!";
+            } else {
+              $("driftStatus").textContent = `❌ YouTube player error (code ${e.data})`;
+            }
+          }
+        }
+      });
+    }
+
+    function onPlayerStateChange(event) {
+      const st = event.data;
+      if (st === YT.PlayerState.PLAYING) {
+        $("tapToSyncBtn").classList.add("hidden");
+        const dur = player.getDuration();
+        if (dur > 0) {
+          $("seekBar").max = dur;
+          $("durTime").textContent = formatTime(dur);
+        }
       }
     }
 
-    // Properly unlock Web Audio synchronously inside a user tap
-    function unlockAudio() {
-      if (!audioCtx) {
-        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-        audioCtx = new AudioContextClass();
-        audioCtx.onstatechange = () => updateDebug();
-      }
-      if (audioCtx.state === "suspended") {
-        audioCtx.resume().catch(() => {});
-      }
-      // 1-sample silent buffer unlocks iOS/Android Web Audio reliably
-      try {
-        const buf = audioCtx.createBuffer(1, 1, 22050);
-        const src = audioCtx.createBufferSource();
-        src.buffer = buf;
-        src.connect(audioCtx.destination);
-        src.start(0);
-      } catch (e) {}
-
-      // Play silent <audio> to bypass iPhone side silent switch
-      try {
-        $("silentAudio").play().catch(() => {});
-      } catch (e) {}
-
-      updateDebug();
+    function enablePlayerButtons() {
+      $("playBtn").disabled = false;
+      $("pauseBtn").disabled = false;
+      $("seekBar").disabled = false;
     }
 
-    // Play a short test beep so you can confirm mobile speakers work
-    function playTestBeep() {
-      unlockAudio();
-      try {
-        const osc = audioCtx.createOscillator();
-        const gain = audioCtx.createGain();
-        osc.type = "sine";
-        osc.frequency.value = 520;
-        gain.gain.value = 0.25;
-        osc.connect(gain);
-        gain.connect(audioCtx.destination);
-        osc.start();
-        osc.stop(audioCtx.currentTime + 0.18);
-      } catch (e) {
-        updateDebug("Beep error: " + e.message);
-      }
-
-      // If a song is already playing, immediately jump into sync!
-      if (latestState && latestState.is_playing && audioBuffer && clockSynced) {
-        schedulePlayback(latestState, true);
-      }
+    // Expected video position (in seconds) right now according to server clock
+    function getExpectedPos(state = latestState) {
+      if (!state) return 0;
+      if (!state.is_playing) return state.pause_offset;
+      // Negative manualNudgeMs makes this phone play slightly earlier (+pos); positive delays it (-pos)
+      const elapsedSec = (serverNow() - state.start_server_time - manualNudgeMs) / 1000;
+      return Math.max(0, state.pause_offset + elapsedSec);
     }
 
     // 1. Join Room
     $("joinBtn").addEventListener("click", () => {
       roomId = ($("roomInput").value || "PARTY").trim().toUpperCase();
-      unlockAudio(); // MUST run synchronously before any await!
-
       try {
-        if ("wakeLock" in navigator) {
-          navigator.wakeLock.request("screen").catch(() => {});
-        }
+        if ("wakeLock" in navigator) navigator.wakeLock.request("screen").catch(() => {});
       } catch (e) {}
 
       $("joinSection").classList.add("hidden");
       $("roomSection").classList.remove("hidden");
-
       connectWebSocket();
     });
-
-    $("unlockBanner").addEventListener("click", playTestBeep);
-    $("testSoundBtn").addEventListener("click", playTestBeep);
 
     function connectWebSocket() {
       const proto = location.protocol === "https:" ? "wss" : "ws";
@@ -249,12 +256,14 @@
         setInterval(runClockSync, 30000);
       };
 
-      ws.onmessage = async (event) => {
+      ws.onmessage = (event) => {
         const msg = JSON.parse(event.data);
         if (msg.type === "pong") {
           handlePong(msg);
         } else if (msg.type === "state") {
-          await handleStateUpdate(msg);
+          handleStateUpdate(msg);
+        } else if (msg.type === "error") {
+          alert(msg.message);
         }
       };
 
@@ -263,7 +272,7 @@
       };
     }
 
-    // 2. Mini-NTP Clock Sync (first ping goes immediately!)
+    // 2. Mini-NTP Clock Sync
     function sendPing() {
       if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ type: "ping", t0: localNow() }));
@@ -273,7 +282,7 @@
     function runClockSync() {
       if (!ws || ws.readyState !== WebSocket.OPEN) return;
       pingSamples = [];
-      sendPing(); // Instant first ping!
+      sendPing();
       let count = 1;
       const timer = setInterval(() => {
         if (count >= 8 || !ws || ws.readyState !== WebSocket.OPEN) {
@@ -298,146 +307,202 @@
 
       $("syncStatus").textContent = `✅ Clock synced (ping: ${avgRtt.toFixed(1)} ms)`;
 
-      // As soon as initial clock sync is solid (3+ pings), start music if room is playing!
       if (!clockSynced && pingSamples.length >= 3) {
         clockSynced = true;
-        updateDebug();
-        if (audioBuffer && latestState && latestState.is_playing) {
-          schedulePlayback(latestState, true);
+        if (playerReady && latestState) {
+          applyRoomState(latestState, true);
         }
       }
     }
 
-    // 3. Handle Room State Updates
-    async function handleStateUpdate(state) {
+    // 3. Apply Server State to YouTube Player
+    function clearTimers() {
+      if (scheduledPlayTimer) { clearTimeout(scheduledPlayTimer); scheduledPlayTimer = null; }
+      if (rateResetTimer) { clearTimeout(rateResetTimer); rateResetTimer = null; }
+      rateCorrecting = false;
+      if (playerReady && player) {
+        try { player.setPlaybackRate(1); } catch (e) {}
+      }
+    }
+
+    function handleStateUpdate(state) {
       latestState = state;
       $("roomBadge").textContent = `Room: ${roomId} • ${state.clients_count} device(s)`;
 
-      if (state.track_url && state.track_url !== loadedTrackUrl) {
-        stopAudio();
-        lastPlaybackKey = null;
-        audioBuffer = null;
-        loadedTrackUrl = state.track_url;
+      if (!state.video_id) return;
 
-        $("trackName").textContent = `⏳ Downloading: ${state.track_name}...`;
-        $("playBtn").disabled = true;
-        $("pauseBtn").disabled = true;
-        $("seekBar").disabled = true;
-        updateDebug("downloading...");
-
-        try {
-          const resp = await fetch(state.track_url);
-          if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-          const arrayBuf = await resp.arrayBuffer();
-
-          $("trackName").textContent = `⏳ Decoding: ${state.track_name}...`;
-          updateDebug("decoding...");
-
-          // Compatible with both modern & older iOS Safari decodeAudioData
-          audioBuffer = await new Promise((resolve, reject) => {
-            const p = audioCtx.decodeAudioData(arrayBuf, resolve, reject);
-            if (p && typeof p.then === "function") p.then(resolve).catch(reject);
-          });
-
-          $("trackName").textContent = `🎵 ${state.track_name}`;
-          $("seekBar").max = audioBuffer.duration;
-          $("durTime").textContent = formatTime(audioBuffer.duration);
-          $("playBtn").disabled = false;
-          $("pauseBtn").disabled = false;
-          $("seekBar").disabled = false;
-          updateDebug("ready!");
-        } catch (err) {
-          $("trackName").textContent = `❌ Audio decode error: ${err.message || err}`;
-          updateDebug("decode failed");
-          return;
-        }
+      // Lazy-create YouTube player when first video arrives
+      if (!player) {
+        if (ytApiReady) initPlayer(state.video_id);
+        return;
       }
 
-      if (audioBuffer && latestState) {
-        if (latestState.is_playing) {
-          schedulePlayback(latestState, false);
-        } else {
-          stopAudio();
-          lastPlaybackKey = null;
-          $("seekBar").value = latestState.pause_offset;
-          $("curTime").textContent = formatTime(latestState.pause_offset);
-        }
+      if (!playerReady) return;
+
+      // Switch video if changed
+      if (state.video_id !== loadedVideoId) {
+        clearTimers();
+        loadedVideoId = state.video_id;
+        lastActionKey = null;
+        player.cueVideoById(state.video_id, state.pause_offset);
+        $("driftStatus").textContent = "📺 Video loaded! Press Play All.";
+        enablePlayerButtons();
       }
+
+      applyRoomState(state, false);
     }
 
-    // 4. Precision Scheduled Web Audio Playback
-    function stopAudio() {
-      if (currentSource) {
-        try {
-          currentSource.onended = null;
-          currentSource.stop();
-          currentSource.disconnect();
-        } catch (e) {}
-        currentSource = null;
-      }
-    }
+    function applyRoomState(state, force = false) {
+      if (!playerReady || !clockSynced || !state.video_id) return;
 
-    function schedulePlayback(state, force = false) {
-      if (!audioBuffer || !audioCtx || !clockSynced) return;
+      const key = `${state.video_id}|${state.is_playing}|${state.start_server_time}|${state.pause_offset}`;
+      if (!force && key === lastActionKey) return;
+      lastActionKey = key;
 
-      const key = `${state.track_url}|${state.is_playing}|${state.start_server_time}|${state.pause_offset}`;
-      if (!force && key === lastPlaybackKey) return;
-      lastPlaybackKey = key;
+      clearTimers();
 
-      stopAudio();
-
-      // Non-blocking resume so mobile never hangs!
-      if (audioCtx.state !== "running") {
-        audioCtx.resume().catch(() => {});
+      if (!state.is_playing) {
+        player.pauseVideo();
+        player.seekTo(state.pause_offset, true);
+        $("seekBar").value = state.pause_offset;
+        $("curTime").textContent = formatTime(state.pause_offset);
+        $("tapToSyncBtn").classList.add("hidden");
+        $("driftStatus").textContent = `⏸ Paused at ${formatTime(state.pause_offset)}`;
+        return;
       }
 
-      const source = audioCtx.createBufferSource();
-      source.buffer = audioBuffer;
-      source.connect(audioCtx.destination);
+      // Playing state: schedule exact start or jump right in!
+      const delayMs = state.start_server_time - serverNow() + manualNudgeMs;
 
-      const delaySec = (state.start_server_time - serverNow() + manualNudgeMs) / 1000;
-
-      if (delaySec >= 0) {
-        source.start(audioCtx.currentTime + delaySec, state.pause_offset);
-        updateDebug(`starts in ${(delaySec * 1000).toFixed(0)}ms`);
+      if (delayMs > 180) {
+        // Pre-seek while paused, then fire playVideo() ~150ms early to cover YouTube startup lag
+        player.seekTo(state.pause_offset, true);
+        $("driftStatus").textContent = `⏳ Starting in ${(delayMs / 1000).toFixed(2)}s...`;
+        scheduledPlayTimer = setTimeout(() => {
+          player.unMute();
+          player.playVideo();
+          lastHardSeekAt = localNow();
+          checkAutoplayBlocked();
+        }, Math.max(0, delayMs - 150));
       } else {
-        const songPos = state.pause_offset + Math.abs(delaySec);
-        if (songPos < audioBuffer.duration) {
-          source.start(audioCtx.currentTime, songPos);
-          updateDebug(`playing @ ${formatTime(songPos)}`);
-        } else {
-          updateDebug("track finished");
-        }
+        // Already playing (late joiner or immediate resync)
+        const targetPos = getExpectedPos(state) + 0.22; // +220ms lead for buffer latency
+        player.unMute();
+        player.seekTo(targetPos, true);
+        player.playVideo();
+        lastHardSeekAt = localNow();
+        checkAutoplayBlocked();
       }
-      currentSource = source;
     }
+
+    // Detect if iOS/Android blocked remote autoplay and show 1-tap button
+    function checkAutoplayBlocked() {
+      setTimeout(() => {
+        if (!latestState || !latestState.is_playing || !playerReady) return;
+        const st = player.getPlayerState();
+        if (st !== YT.PlayerState.PLAYING && st !== YT.PlayerState.BUFFERING) {
+          $("tapToSyncBtn").classList.remove("hidden");
+        }
+      }, 1400);
+    }
+
+    // 4. Continuous Drift Monitor & Smooth Catch-up (Runs every 500ms)
+    setInterval(() => {
+      if (!playerReady || !clockSynced || !latestState || !latestState.is_playing) return;
+
+      const st = player.getPlayerState();
+      const expected = getExpectedPos();
+      const dur = player.getDuration();
+
+      // Update seek bar UI
+      if (!isSeeking && dur > 0) {
+        $("seekBar").max = dur;
+        $("durTime").textContent = formatTime(dur);
+        $("seekBar").value = Math.min(dur, expected);
+        $("curTime").textContent = formatTime(expected);
+      }
+
+      // Don't adjust while still waiting for future scheduled start
+      if (scheduledPlayTimer) return;
+
+      // If mobile paused/blocked it, remind user to tap
+      if (st === YT.PlayerState.UNSTARTED || st === YT.PlayerState.CUED || st === YT.PlayerState.PAUSED) {
+        if (localNow() - lastHardSeekAt > 1500) {
+          $("tapToSyncBtn").classList.remove("hidden");
+        }
+        return;
+      }
+
+      if (st !== YT.PlayerState.PLAYING || rateCorrecting) return;
+
+      const actual = player.getCurrentTime();
+      const driftMs = (actual - expected) * 1000; // + = ahead, - = behind
+
+      $("driftStatus").textContent = `🎵 Playing • Drift: ${driftMs >= 0 ? "+" : ""}${driftMs.toFixed(0)} ms`;
+
+      // Zone 1: Big drift (> 450ms) -> Hard seek (max once every 3s)
+      if (Math.abs(driftMs) > 450 && localNow() - lastHardSeekAt > 3000) {
+        lastHardSeekAt = localNow();
+        player.seekTo(expected + 0.22, true);
+        $("driftStatus").textContent = `⚡ Snapping sync (was ${driftMs.toFixed(0)}ms off)...`;
+      }
+      // Zone 2: Medium drift (65ms–450ms) -> Smooth 1.25x / 0.75x micro-catchup (no buffering!)
+      else if (Math.abs(driftMs) > 65 && localNow() - lastHardSeekAt > 1800) {
+        rateCorrecting = true;
+        const rate = driftMs < 0 ? 1.25 : 0.75;
+        // At 1.25x or 0.75x, video shifts by 0.25ms per 1ms of wall time
+        const durationMs = Math.min(1400, Math.max(150, Math.abs(driftMs) / 0.25));
+        try {
+          player.setPlaybackRate(rate);
+        } catch (e) {}
+
+        $("driftStatus").textContent = `🔧 Fine-syncing (${rate}x for ${durationMs.toFixed(0)}ms)...`;
+        rateResetTimer = setTimeout(() => {
+          try { player.setPlaybackRate(1); } catch (e) {}
+          rateCorrecting = false;
+        }, durationMs);
+      }
+    }, 500);
 
     // 5. UI Controls
-    $("uploadBtn").addEventListener("click", async () => {
-      const file = $("fileInput").files[0];
-      if (!file) return alert("Pick an audio file first!");
-
-      const formData = new FormData();
-      formData.append("room_id", roomId);
-      formData.append("file", file);
-
-      $("uploadBtn").disabled = true;
-      $("uploadBtn").textContent = "Uploading...";
-      try {
-        await fetch("/upload", { method: "POST", body: formData });
-      } finally {
-        $("uploadBtn").disabled = false;
-        $("uploadBtn").textContent = "Upload";
-      }
+    $("loadBtn").addEventListener("click", () => {
+      const url = $("ytUrlInput").value.trim();
+      if (!url) return alert("Paste a YouTube link first!");
+      ws?.send(JSON.stringify({ type: "load_video", url }));
     });
 
     $("playBtn").addEventListener("click", () => {
-      unlockAudio();
+      // Unlock this device's YouTube player inside the user tap
+      if (playerReady && player) {
+        try { player.unMute(); } catch (e) {}
+      }
       ws?.send(JSON.stringify({ type: "play" }));
     });
 
     $("pauseBtn").addEventListener("click", () => {
       ws?.send(JSON.stringify({ type: "pause" }));
+    });
+
+    $("tapToSyncBtn").addEventListener("click", () => {
+      $("tapToSyncBtn").classList.add("hidden");
+      if (playerReady && latestState && latestState.is_playing) {
+        clearTimers();
+        const targetPos = getExpectedPos() + 0.22;
+        player.unMute();
+        player.seekTo(targetPos, true);
+        player.playVideo();
+        lastHardSeekAt = localNow();
+      }
+    });
+
+    $("forceSyncBtn").addEventListener("click", () => {
+      if (playerReady && latestState && latestState.is_playing) {
+        clearTimers();
+        player.unMute();
+        player.seekTo(getExpectedPos() + 0.22, true);
+        player.playVideo();
+        lastHardSeekAt = localNow();
+      }
     });
 
     $("seekBar").addEventListener("input", () => {
@@ -453,27 +518,14 @@
     function updateNudge(deltaMs) {
       manualNudgeMs += deltaMs;
       $("nudgeLabel").textContent = `${manualNudgeMs >= 0 ? "+" : ""}${manualNudgeMs} ms`;
-      if (latestState && latestState.is_playing) {
-        schedulePlayback(latestState, true);
-      }
     }
 
-    $("earlierBtn").addEventListener("click", () => updateNudge(-10));
-    $("laterBtn").addEventListener("click", () => updateNudge(10));
-    $("resyncBtn").addEventListener("click", () => {
+    $("earlierBtn").addEventListener("click", () => updateNudge(-25));
+    $("laterBtn").addEventListener("click", () => updateNudge(25));
+    $("resyncClockBtn").addEventListener("click", () => {
       clockSynced = false;
       runClockSync();
     });
-
-    // Update progress bar smoothly while playing
-    setInterval(() => {
-      if (latestState && latestState.is_playing && audioBuffer && clockSynced && !isSeeking) {
-        const elapsed = (serverNow() - latestState.start_server_time) / 1000;
-        const pos = Math.max(0, Math.min(audioBuffer.duration, latestState.pause_offset + elapsed));
-        $("seekBar").value = pos;
-        $("curTime").textContent = formatTime(pos);
-      }
-    }, 250);
   </script>
 </body>
 </html>
