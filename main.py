@@ -1,39 +1,43 @@
-import os
+import re
 import time
-import uuid
 import socket
 from pathlib import Path
 from typing import Dict, Set
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect, UploadFile, File, Form
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
-from fastapi.staticfiles import StaticFiles
 
 app = FastAPI()
 
 BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"
-UPLOAD_DIR = BASE_DIR / "uploads"
 STATIC_DIR.mkdir(exist_ok=True)
-UPLOAD_DIR.mkdir(exist_ok=True)
 
-app.mount("/uploads", StaticFiles(directory=UPLOAD_DIR), name="uploads")
+YOUTUBE_REGEX = re.compile(
+    r"(?:youtube\.com/(?:watch\?.*v=|embed/|shorts/|live/)|youtu\.be/)([A-Za-z0-9_-]{11})"
+)
+
+
+def extract_youtube_id(text: str) -> str | None:
+    text = text.strip()
+    if re.fullmatch(r"[A-Za-z0-9_-]{11}", text):
+        return text
+    match = YOUTUBE_REGEX.search(text)
+    return match.group(1) if match else None
 
 
 class Room:
     def __init__(self):
         self.clients: Set[WebSocket] = set()
-        self.track_url: str | None = None
-        self.track_name: str | None = None
+        self.video_id: str | None = None
         self.is_playing: bool = False
         self.start_server_time: float = 0.0  # ms since epoch
-        self.pause_offset: float = 0.0       # seconds into track
+        self.pause_offset: float = 0.0       # seconds into video
 
     def to_dict(self):
         return {
             "type": "state",
-            "track_url": self.track_url,
-            "track_name": self.track_name,
+            "video_id": self.video_id,
             "is_playing": self.is_playing,
             "start_server_time": self.start_server_time,
             "pause_offset": self.pause_offset,
@@ -70,35 +74,12 @@ async def index():
     return FileResponse(STATIC_DIR / "index.html")
 
 
-@app.post("/upload")
-async def upload_audio(room_id: str = Form("PARTY"), file: UploadFile = File(...)):
-    room = get_room(room_id)
-
-    ext = Path(file.filename).suffix or ".mp3"
-    safe_name = f"{uuid.uuid4().hex}{ext}"
-    file_path = UPLOAD_DIR / safe_name
-
-    content = await file.read()
-    file_path.write_bytes(content)
-
-    # Update room with new track (paused at 0s)
-    room.track_url = f"/uploads/{safe_name}"
-    room.track_name = file.filename
-    room.is_playing = False
-    room.pause_offset = 0.0
-    room.start_server_time = 0.0
-
-    await room.broadcast(room.to_dict())
-    return {"status": "ok", "track_url": room.track_url, "track_name": room.track_name}
-
-
 @app.websocket("/ws/{room_id}")
 async def websocket_endpoint(websocket: WebSocket, room_id: str):
     await websocket.accept()
     room = get_room(room_id)
     room.clients.add(websocket)
 
-    # Notify everyone of updated device count & send current state
     await room.broadcast(room.to_dict())
 
     try:
@@ -106,7 +87,7 @@ async def websocket_endpoint(websocket: WebSocket, room_id: str):
             data = await websocket.receive_json()
             msg_type = data.get("type")
 
-            # 1. NTP-style Clock Sync Ping
+            # 1. Clock Sync Ping
             if msg_type == "ping":
                 t1 = now_ms()
                 await websocket.send_json({
@@ -116,14 +97,29 @@ async def websocket_endpoint(websocket: WebSocket, room_id: str):
                     "t2": now_ms(),
                 })
 
-            # 2. Play (scheduled 1.2 seconds in the future so all phones align)
+            # 2. Load a YouTube Video
+            elif msg_type == "load_video":
+                vid = extract_youtube_id(data.get("url", ""))
+                if vid:
+                    room.video_id = vid
+                    room.is_playing = False
+                    room.pause_offset = 0.0
+                    room.start_server_time = 0.0
+                    await room.broadcast(room.to_dict())
+                else:
+                    await websocket.send_json({
+                        "type": "error",
+                        "message": "Invalid YouTube link. Please paste a valid YouTube URL.",
+                    })
+
+            # 3. Play (scheduled 1.2s ahead so all phones start together)
             elif msg_type == "play":
-                if room.track_url and not room.is_playing:
+                if room.video_id and not room.is_playing:
                     room.is_playing = True
                     room.start_server_time = now_ms() + 1200.0
                     await room.broadcast(room.to_dict())
 
-            # 3. Pause (freeze current playback position)
+            # 4. Pause
             elif msg_type == "pause":
                 if room.is_playing:
                     elapsed = (now_ms() - room.start_server_time) / 1000.0
@@ -131,7 +127,7 @@ async def websocket_endpoint(websocket: WebSocket, room_id: str):
                     room.is_playing = False
                     await room.broadcast(room.to_dict())
 
-            # 4. Seek to a specific second
+            # 5. Seek
             elif msg_type == "seek":
                 new_pos = max(0.0, float(data.get("position", 0.0)))
                 room.pause_offset = new_pos
