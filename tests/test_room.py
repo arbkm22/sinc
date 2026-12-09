@@ -1,7 +1,7 @@
 import pytest
 
 from sinc.room import (
-    EMPTY_ROOM_TTL_MS, FIRST_PLAY_LEAD_MS, LOAD_LEAD_MS, PLAY_LEAD_MS, SEEK_LEAD_MS,
+    EMPTY_ROOM_TTL_MS, LOAD_LEAD_MS, PLAY_LEAD_MS, SEEK_LEAD_MS,
     Client, Room, RoomError, RoomRegistry,
 )
 
@@ -48,13 +48,24 @@ def test_play_with_position_and_double_play_ignored():
     assert room.rev == rev
 
 
-def test_first_play_of_a_track_gets_more_lead_time():
+def test_play_is_scheduled_a_short_moment_ahead():
     room = loaded_room()
-    room.play(now=0)
-    assert room.start_server_time == FIRST_PLAY_LEAD_MS  # phones still have to buffer it
+    room.play(now=1000)
+    assert room.start_server_time == 1000 + PLAY_LEAD_MS
+    assert PLAY_LEAD_MS <= 500  # responsive: phones are already preloaded and waiting
     room.pause(now=5000)
     room.play(now=6000)
     assert room.start_server_time == 6000 + PLAY_LEAD_MS
+
+
+def test_position_is_known_at_any_moment():
+    # Phones that get a message late work out where the song is from (X, T).
+    room = loaded_room()
+    room.seek(10.0, now=0)
+    room.play(now=0)
+    start = room.start_server_time
+    assert room.position_at(start - 100) == 10.0  # not started yet
+    assert room.position_at(start + 2500) == pytest.approx(12.5)
 
 
 def test_seek_while_playing_reschedules_start():

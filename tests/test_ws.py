@@ -136,3 +136,31 @@ def test_same_device_reconnecting_replaces_old_connection(client):
 
     for ws in (new, other):
         ws.__exit__(None, None, None)
+
+
+def test_sync_log_records_commands_reports_and_device_events(client, monkeypatch, tmp_path):
+    import json
+
+    from sinc.synclog import SyncLog
+
+    path = tmp_path / "sync.jsonl"
+    monkeypatch.setattr(main, "sync_log", SyncLog(path))
+    ws, _, _ = join(client, device="phone")
+    ws.send_json({"type": "load", "url": VIDEO_URL})
+    recv(ws, "state")
+    ws.send_json({"type": "report", "status": "playing", "drift_ms": 12})
+    ws.send_json({"type": "diag", "events": [
+        {"ev": "fire", "st": 1234.5, "late": 0.4, "hidden": False},
+        {"ev": "Bad Name", "x": 1},  # not logged: bad event name
+    ]})
+    ws.send_json({"type": "ping", "t0": 1})
+    recv(ws, "pong")  # everything before it has been handled
+    ws.__exit__(None, None, None)
+
+    records = [json.loads(line) for line in path.read_text().splitlines()]
+    events = [r["ev"] for r in records]
+    assert events[:4] == ["hello", "room", "report", "c_fire"]
+    room = records[1]
+    assert room["cmd"] == "load" and room["playing"] is True and room["dev"] == "phone"
+    assert records[3] == {**records[3], "st": 1234.5, "late": 0.4, "hidden": False}
+    assert "c_Bad Name" not in events

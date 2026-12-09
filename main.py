@@ -11,6 +11,7 @@ import io
 import logging
 import re
 import socket
+import time
 from pathlib import Path
 
 import segno
@@ -20,6 +21,7 @@ from fastapi.staticfiles import StaticFiles
 
 from sinc import protocol as p
 from sinc.room import Client, Room, RoomError, RoomRegistry, now_ms
+from sinc.synclog import SyncLog
 from sinc.youtube import VideoUnavailable, extract_youtube_id, lookup_video
 
 log = logging.getLogger("syncspeaker")
@@ -35,6 +37,7 @@ NO_CACHE = {"Cache-Control": "no-cache"}
 app = FastAPI(title="SyncSpeaker")
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 registry = RoomRegistry()
+sync_log: SyncLog | None = None  # set by --log
 
 
 @app.middleware("http")
@@ -146,6 +149,12 @@ async def _send_devices(room: Room, delay_s: float) -> None:
 
 # ---------- WebSocket ----------
 
+def slog(event: str, room: Room, client: Client | None = None, **fields) -> None:
+    if sync_log is not None:
+        dev = {"dev": client.name, "cid": client.id} if client else {}
+        sync_log.write(event, now_ms(), room=room.code, **dev, **fields)
+
+
 def clean_name(name: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"[\x00-\x1f\x7f]", "", name)).strip()[:40]
 
@@ -165,6 +174,7 @@ async def handle(room: Room, client: Client, msg: p.ClientMessage) -> None:
             for old in stale:
                 asyncio.create_task(close_quietly(old, 4001))  # replaced by this connection
             schedule_devices(room)
+            slog("hello", room, client, device=msg.device_id)
             return
 
         case p.Rename():
@@ -175,6 +185,15 @@ async def handle(room: Room, client: Client, msg: p.ClientMessage) -> None:
         case p.Report():
             client.report = msg.model_dump(exclude={"type"})
             schedule_devices(room)
+            slog("report", room, client, **client.report)
+            return
+
+        case p.Diag():
+            for event in msg.events:
+                fields = dict(event)
+                name = fields.pop("ev", None)
+                if isinstance(name, str) and re.fullmatch(r"[a-z_]{1,24}", name):
+                    slog("c_" + name, room, client, **{k: v for k, v in fields.items() if k.isidentifier()})
             return
 
         case p.Load() | p.QueueAdd():
@@ -209,7 +228,10 @@ async def handle(room: Room, client: Client, msg: p.ClientMessage) -> None:
             changed = room.set_meta(msg.video_id, msg.duration, msg.title)
 
     if changed:
-        await broadcast(room, room.state_message())
+        state = room.state_message()
+        slog("room", room, client, cmd=msg.type, playing=state["is_playing"],
+             start=state["start_server_time"], offset=state["pause_offset"], video=state["video_id"])
+        await broadcast(room, state)
 
 
 @app.websocket("/ws/{room_code}")
@@ -251,6 +273,7 @@ async def websocket_endpoint(websocket: WebSocket, room_code: str):
         # Always leave the room, whatever went wrong, so no ghost devices stay listed.
         if room.remove_client(client, now_ms()):
             schedule_devices(room)
+        slog("leave", room, client)
 
 
 # ---------- command line ----------
@@ -262,7 +285,14 @@ def main() -> None:
     parser.add_argument("--https", action="store_true", help="serve over HTTPS with a self-signed certificate")
     parser.add_argument("--cert", help="certificate file (e.g. from mkcert); implies HTTPS")
     parser.add_argument("--key", help="private key file for --cert")
+    parser.add_argument("--log", nargs="?", const="", metavar="FILE",
+                        help="write a sync log (default: logs/sync-<date-time>.jsonl)")
     args = parser.parse_args()
+
+    global sync_log
+    if args.log is not None:
+        path = Path(args.log) if args.log else BASE_DIR / "logs" / time.strftime("sync-%Y%m%d-%H%M%S.jsonl")
+        sync_log = SyncLog(path)
 
     import uvicorn
 
@@ -285,8 +315,11 @@ def main() -> None:
     if args.https and not args.cert:
         print(" (Phones will warn about the certificate once: choose")
         print("  'Show details' / 'Advanced' and continue to the site.)")
+    if sync_log is not None:
+        print(f" Sync log:          {sync_log.path}")
     print("==========================================\n", flush=True)
-    uvicorn.run(app, host=args.host, port=args.port, ws_max_size=65536, **ssl)
+    # Connected phones would otherwise hold up Ctrl+C until they all leave.
+    uvicorn.run(app, host=args.host, port=args.port, ws_max_size=65536, timeout_graceful_shutdown=2, **ssl)
 
 
 if __name__ == "__main__":

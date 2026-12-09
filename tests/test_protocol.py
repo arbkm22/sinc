@@ -61,3 +61,14 @@ def test_extract_youtube_id(text):
 )
 def test_extract_youtube_id_rejects_junk(text):
     assert extract_youtube_id(text) is None
+
+
+def test_diag_events_are_limited():
+    from sinc.protocol import BadMessage, Diag, parse_message
+
+    msg = parse_message('{"type":"diag","events":[{"ev":"fire","late":1.5,"hidden":true,"ua":"x"}]}')
+    assert isinstance(msg, Diag) and msg.events[0]["hidden"] is True
+    with pytest.raises(BadMessage):
+        parse_message('{"type":"diag","events":[{"ev":"x","n":Infinity}]}')
+    with pytest.raises(BadMessage):
+        parse_message('{"type":"diag","events":[{"ev":"x","nested":{"a":1}}]}')

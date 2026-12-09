@@ -63,6 +63,12 @@ export const randomRoomCode = () => randomFrom(CODE_CHARS, 5);
 
 export const ROOM_CODE_RE = /^[A-Z0-9]{3,12}$/;
 
+/** iPhone or iPad (iPads also report themselves as a Mac, but with touch). */
+export function isIOS() {
+  return /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+}
+
 export function defaultDeviceName() {
   const ua = navigator.userAgent;
   const kind = /iPhone/.test(ua) ? "iPhone"

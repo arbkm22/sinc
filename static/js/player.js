@@ -9,10 +9,11 @@
 //    paused at the right spot with data buffered, by playing it muted until it
 //    really plays and pausing it again.
 
+import { sleep } from "./timer.js";
+
 export const PS = { UNSTARTED: -1, ENDED: 0, PLAYING: 1, PAUSED: 2, BUFFERING: 3, CUED: 5 };
 
 const PRIME_TIMEOUT_MS = 8000;
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 let apiPromise = null;
 
@@ -120,6 +121,21 @@ export class YouTubePlayer {
     } catch {
       return {};
     }
+  }
+
+  /** Speeds this video can play at, e.g. [0.25 … 2]; [1] if it can't change speed. */
+  rates() {
+    try {
+      return this.p.getAvailablePlaybackRates() || [1];
+    } catch {
+      return [1];
+    }
+  }
+
+  setRate(rate) {
+    try {
+      this.p.setPlaybackRate(rate);
+    } catch {}
   }
 
   /** True if the loaded video hasn't started playing (cued, never started, or ended). */

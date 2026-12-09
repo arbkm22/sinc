@@ -1,7 +1,7 @@
 // Works out the difference between this phone's clock and the server's, the
 // way NTP does: send our time, the server answers with its time, and half the
-// round trip is assumed to be travel each way. Round trips that took longest
-// are the least reliable, so only the quickest samples are averaged.
+// round trip is assumed to be travel each way. The error is at most half the
+// round trip, so of the recent samples we keep the one with the shortest trip.
 
 const WINDOW = 20;
 const BURST = 8;
@@ -70,10 +70,9 @@ export class ClockSync {
     this.samples.push({ rtt, offset });
     if (this.samples.length > WINDOW) this.samples.shift();
 
-    const minRtt = Math.min(...this.samples.map((s) => s.rtt));
-    const best = this.samples.filter((s) => s.rtt <= minRtt * 1.5 + 2);
-    this.offsetMs = best.reduce((sum, s) => sum + s.offset, 0) / best.length;
-    this.rttMs = best.reduce((sum, s) => sum + s.rtt, 0) / best.length;
+    const best = this.samples.reduce((a, b) => (b.rtt < a.rtt ? b : a));
+    this.offsetMs = best.offset;
+    this.rttMs = best.rtt;
 
     if (!this.synced && this.samples.length >= MIN_SAMPLES) {
       this.synced = true;

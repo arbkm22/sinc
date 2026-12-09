@@ -106,10 +106,21 @@ class Rename(_Message):
     name: Annotated[str, Field(min_length=1, max_length=40)]
 
 
+DiagValue = Union[bool, FiniteFloat, Annotated[str, Field(max_length=300)], None]
+DiagEvent = Annotated[dict[Annotated[str, Field(max_length=24)], DiagValue], Field(max_length=24)]
+
+
+class Diag(_Message):
+    """Timing events from this phone, for the server's sync log (`--log`)."""
+
+    type: Literal["diag"]
+    events: Annotated[list[DiagEvent], Field(max_length=100)]
+
+
 ClientMessage = Annotated[
     Union[
         Hello, Ping, Load, QueueAdd, QueueRemove, QueuePlay, Next,
-        Play, Pause, Seek, Ended, Meta, Report, Rename,
+        Play, Pause, Seek, Ended, Meta, Report, Rename, Diag,
     ],
     Field(discriminator="type"),
 ]

@@ -20,10 +20,15 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
-PLAY_LEAD_MS = 1200.0  # time for every phone to get the message before a start
-FIRST_PLAY_LEAD_MS = 2000.0  # a track that hasn't played yet must buffer first
-SEEK_LEAD_MS = 800.0
-LOAD_LEAD_MS = 3000.0  # a new video also needs to load on every phone
+# Starts are scheduled a little ahead so every phone has the message in time.
+# A phone that gets it late still lands in the right place: it works out where
+# the song is by then and starts there.
+# Every phone must get the message and press play before the start moment. An
+# iPhone on Wi-Fi measured up to 170 ms to get it and 270 ms to resume; after a
+# seek it needs about 700 ms to start.
+PLAY_LEAD_MS = 500.0
+SEEK_LEAD_MS = 1000.0
+LOAD_LEAD_MS = 2500.0  # a new video must preload on every phone, or its start gets cut off
 ENDED_TOLERANCE_S = 3.0  # ignore "ended" reports from phones this far ahead of the room
 MIN_PLAYED_S = 5.0  # duration unknown: ignore "ended" until the track has played this long
 EMPTY_ROOM_TTL_MS = 15 * 60 * 1000.0
@@ -92,7 +97,6 @@ class Room:
         self.start_server_time = 0.0
         self.pause_offset = 0.0
         self.rev = 0
-        self.warm = False  # has the current track played since it was loaded?
         self.empty_since: float | None = now
         self._track_ids = itertools.count(1)
         # Used by the server to throttle device-list broadcasts.
@@ -169,7 +173,6 @@ class Room:
         self.duration = None
         self.pause_offset = 0.0
         self.is_playing = autoplay
-        self.warm = autoplay
         self.start_server_time = now + LOAD_LEAD_MS if autoplay else 0.0
 
     def play(self, now: float, position: float | None = None) -> bool:
@@ -178,8 +181,7 @@ class Room:
         if position is not None:
             self.pause_offset = self._clamp(position)
         self.is_playing = True
-        self.start_server_time = now + (PLAY_LEAD_MS if self.warm else FIRST_PLAY_LEAD_MS)
-        self.warm = True
+        self.start_server_time = now + PLAY_LEAD_MS
         return self._changed()
 
     def pause(self, now: float) -> bool:
@@ -249,7 +251,6 @@ class Room:
         else:
             self.is_playing = False
             self.pause_offset = 0.0  # ready to play again from the top
-            self.warm = False  # phones re-load it after it ends
         return self._changed()
 
     def set_meta(self, video_id: str, duration: float | None, title: str | None) -> bool:

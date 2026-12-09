@@ -95,7 +95,19 @@ function startRoom(code, initialName) {
     onError: (code) => engine.onPlayerError(playerErrorText(code)),
   });
   const engine = new SyncEngine({ clock, player, calib, send: (msg) => conn.send(msg), onChange: render });
-  clock.onSynced = () => engine.onClockSynced();
+  clock.onSynced = () => {
+    engine.log("clock", { offset: clock.offsetMs, rtt: clock.rttMs, synced_now: true });
+    engine.onClockSynced();
+  };
+  engine.log("device", {
+    ua: navigator.userAgent.slice(0, 300),
+    secure: window.isSecureContext,
+    nudge: calib.nudgeMs,
+    resume_latency: calib.resumeLatency,
+    seek_latency: calib.seekLatency,
+    trim_model: JSON.stringify(calib.trimModel),
+    trim_works: calib.trimWorks,
+  });
   window.sinc = { engine, player, clock, calib, conn }; // for poking around in the console
 
   function render() {
@@ -135,7 +147,7 @@ function startRoom(code, initialName) {
       status,
       drift_ms: status === "playing" ? round(Math.max(-600000, Math.min(600000, engine.driftMs ?? NaN))) : null,
       rtt_ms: clock.synced ? round(clock.rttMs) : null,
-      start_latency_ms: calib.startLatency,
+      start_latency_ms: calib.resumeLatency,
       nudge_ms: calib.nudgeMs,
     });
   }
@@ -196,7 +208,9 @@ function startRoom(code, initialName) {
     render();
   };
   $("tapBannerBtn").addEventListener("click", () => {
-    engine.startFromTap(); // must play inside the tap itself
+    // Both must play inside the tap itself.
+    if (engine.needsTap) engine.startFromTap();
+    else engine.unlockSound();
     render();
   });
   $("driftResyncBtn").addEventListener("click", resync);
@@ -210,11 +224,13 @@ function startRoom(code, initialName) {
   });
 
   $("earlierBtn").addEventListener("click", () => {
-    calib.setNudge(calib.nudgeMs - 25);
+    calib.setNudge(calib.nudgeMs - 10);
+    engine.offsetChanged();
     render();
   });
   $("laterBtn").addEventListener("click", () => {
-    calib.setNudge(calib.nudgeMs + 25);
+    calib.setNudge(calib.nudgeMs + 10);
+    engine.offsetChanged();
     render();
   });
   $("autoResyncToggle").checked = calib.autoResync;
@@ -274,6 +290,7 @@ function startRoom(code, initialName) {
   $("wakeHintClose").addEventListener("click", () => $("wakeHint").classList.add("hidden"));
 
   document.addEventListener("visibilitychange", () => {
+    engine.log("visibility", { visible: document.visibilityState === "visible" });
     if (document.visibilityState !== "visible") return;
     if (conn.isOpen) {
       // The phone may have slept: its clock offset can't be trusted any more.
@@ -289,6 +306,13 @@ function startRoom(code, initialName) {
   setInterval(() => engine.tick(), 500);
   setInterval(() => renderSeek({ engine, clock, player, seekingValue }), 250);
   setInterval(sendReport, 2000);
+  // Timing events for the server's sync log (only kept if it runs with --log).
+  setInterval(() => {
+    if (conn.isOpen && engine.diag.length) conn.send({ type: "diag", events: engine.diag.splice(0, 100) });
+  }, 1000);
+  setInterval(() => {
+    if (clock.synced) engine.log("clock", { offset: clock.offsetMs, rtt: clock.rttMs });
+  }, 10000);
 
   conn.connect();
   player.init().catch((err) => {

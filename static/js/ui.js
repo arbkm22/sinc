@@ -147,11 +147,14 @@ export function renderLocal({ engine, clock, calib, driftDismissedUntil }) {
   if (clock.synced && clock.rttMs != null) text += ` · ping ${Math.round(clock.rttMs)} ms`;
   $("syncStatus").textContent = text;
 
-  $("tapBanner").classList.toggle("hidden", !engine.needsTap);
-  $("tapBannerText").textContent =
-    engine.tapReason === "stopped"
+  const unlock = engine.needsUnlock;
+  $("tapBanner").classList.toggle("hidden", !engine.needsTap && !unlock);
+  $("tapBannerText").textContent = unlock
+    ? "Tap once so this phone can play sound when Play is pressed."
+    : engine.tapReason === "stopped"
       ? "Playback stopped on this phone."
       : "This browser needs a tap before it plays sound.";
+  $("tapBannerBtn").textContent = unlock ? "🔊 Allow sound" : "▶ Start here";
   $("videoWrap").classList.toggle("tap-through", engine.needsTap);
 
   const showDrift = engine.outOfSync && !engine.needsTap && performance.now() > driftDismissedUntil;
@@ -163,7 +166,9 @@ export function renderLocal({ engine, clock, calib, driftDismissedUntil }) {
 
   $("nudgeLabel").textContent = `${calib.nudgeMs > 0 ? "+" : ""}${calib.nudgeMs} ms`;
   $("phoneSummary").textContent = calib.nudgeMs ? `(offset ${calib.nudgeMs > 0 ? "+" : ""}${calib.nudgeMs} ms)` : "";
-  $("learnedText").textContent = `Learned start-up delay: ${calib.startLatency} ms.`;
+  $("learnedText").textContent =
+    `Learned start-up delay: ${calib.resumeLatency} ms (after a seek: ${calib.seekLatency} ms).` +
+    (calib.trimWorks ? "" : " Lines up by restarting (speed nudges don't work on this phone).");
 }
 
 export function renderSeek({ engine, clock, player, seekingValue }) {

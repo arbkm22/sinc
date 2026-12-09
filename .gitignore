@@ -10,3 +10,6 @@ certs/
 uploads/
 
 .DS_Store
+
+# Sync logs from `python main.py --log`
+logs/
