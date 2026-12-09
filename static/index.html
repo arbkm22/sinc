@@ -2,530 +2,143 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SyncSpeaker — YouTube Edition</title>
-  <style>
-    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
-    body {
-      margin: 0; padding: 16px; background: #0f172a; color: #f8fafc;
-      display: flex; justify-content: center; min-height: 100vh;
-    }
-    .card {
-      width: 100%; max-width: 500px; background: #1e293b; border-radius: 16px;
-      padding: 20px; box-shadow: 0 10px 30px rgba(0,0,0,0.4); height: fit-content;
-    }
-    h1 { margin: 0 0 4px; font-size: 1.45rem; }
-    .sub { color: #94a3b8; font-size: 0.88rem; margin-bottom: 16px; }
-    .row { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; }
-    input[type="text"] {
-      flex: 1; padding: 11px 12px; border-radius: 10px; border: 1px solid #334155;
-      background: #0f172a; color: #fff; font-size: 0.95rem; min-width: 0;
-    }
-    button {
-      padding: 11px 14px; border: none; border-radius: 10px; font-weight: 600;
-      cursor: pointer; font-size: 0.92rem; background: #3b82f6; color: white;
-      white-space: nowrap;
-    }
-    button:hover { background: #2563eb; }
-    button.secondary { background: #334155; }
-    button.secondary:hover { background: #475569; }
-    button.green { background: #10b981; }
-    button.warn { background: #f59e0b; color: #0f172a; }
-    button:disabled { opacity: 0.5; cursor: not-allowed; }
-    .hidden { display: none; }
-    .badge {
-      display: inline-block; padding: 4px 10px; border-radius: 999px;
-      background: #0f172a; color: #38bdf8; font-size: 0.8rem; margin-bottom: 6px;
-    }
-    .box {
-      background: #0f172a; padding: 14px; border-radius: 12px; margin: 12px 0;
-    }
-    .video-wrap {
-      width: 100%; aspect-ratio: 16 / 9; background: #020617;
-      border-radius: 10px; overflow: hidden; margin-bottom: 12px;
-      display: flex; align-items: center; justify-content: center; color: #64748b;
-      font-size: 0.9rem;
-    }
-    .video-wrap iframe { width: 100%; height: 100%; border: 0; }
-    input[type="range"] { width: 100%; accent-color: #3b82f6; }
-    .time-row {
-      display: flex; justify-content: space-between; font-size: 0.8rem; color: #94a3b8;
-    }
-    .status { font-size: 0.82rem; color: #cbd5e1; margin-top: 4px; }
-    .nudge-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-  </style>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="referrer" content="strict-origin-when-cross-origin" />
+  <meta name="theme-color" content="#0f172a" />
+  <title>SyncSpeaker</title>
+  <link rel="stylesheet" href="/static/css/app.css" />
+  <script type="module" src="/static/js/main.js"></script>
 </head>
 <body>
-  <div class="card">
-    <h1>🔊 SyncSpeaker</h1>
-    <div class="sub">Play synced YouTube music & videos across nearby phones</div>
-
-    <!-- Step 1: Join Screen -->
-    <div id="joinSection">
-      <div class="row">
-        <input id="roomInput" type="text" value="PARTY" placeholder="Room Code" style="text-transform:uppercase;" />
-        <button id="joinBtn" class="green">Join Room</button>
+  <main class="card">
+    <header class="top">
+      <h1>🔊 SyncSpeaker</h1>
+      <div id="roomHeader" class="room-header hidden">
+        <span class="chip" id="roomChip">Room</span>
+        <button id="connStatus" class="conn" type="button" title="Connection">
+          <span class="dot"></span><span id="connText">Connecting…</span>
+        </button>
+        <button id="inviteBtn" class="secondary small" type="button">Invite</button>
       </div>
-      <p class="sub">Connect all phones to the same Wi-Fi or hotspot for the best sync.</p>
-    </div>
+    </header>
 
-    <!-- Step 2: Room Screen -->
-    <div id="roomSection" class="hidden">
-      <div class="badge" id="roomBadge">Room: PARTY • 1 device</div>
-      <div class="status" id="syncStatus">Syncing clock...</div>
-      <div class="status" id="driftStatus" style="color:#94a3b8;">Waiting for YouTube link...</div>
+    <!-- Join -->
+    <section id="joinSection">
+      <p class="sub">Play the same YouTube video in sync on every phone in the room.</p>
+      <label class="field" for="roomInput">Room code</label>
+      <div class="row">
+        <input id="roomInput" type="text" maxlength="12" autocomplete="off"
+               autocapitalize="characters" spellcheck="false" />
+        <button id="newCodeBtn" class="secondary" type="button" title="Make a new room code">New code</button>
+      </div>
+      <label class="field" for="nameInput">This phone's name</label>
+      <input id="nameInput" type="text" maxlength="40" autocomplete="off" />
+      <button id="joinBtn" class="green big" type="button">Join room</button>
+      <p class="hint">Put every phone on the same Wi-Fi or hotspot.</p>
+    </section>
 
-      <!-- Paste YouTube Link -->
-      <div class="box">
-        <div style="font-size:0.83rem; color:#94a3b8; margin-bottom:8px;">Paste any YouTube / YouTube Music link</div>
-        <div class="row" style="margin-bottom:0;">
-          <input id="ytUrlInput" type="text" placeholder="https://youtu.be/..." />
-          <button id="loadBtn">Load</button>
+    <!-- Room -->
+    <section id="roomSection" class="hidden">
+      <div id="invitePanel" class="box invite hidden">
+        <img id="inviteQr" alt="QR code that opens this room" width="176" height="176" />
+        <div class="invite-side">
+          <div class="muted">Scan with another phone, or send the link:</div>
+          <input id="inviteLink" type="text" readonly aria-label="Room link" />
+          <div class="row">
+            <button id="copyLinkBtn" class="secondary small" type="button">Copy link</button>
+            <button id="shareLinkBtn" class="secondary small hidden" type="button">Share…</button>
+          </div>
         </div>
       </div>
 
-      <!-- Mobile Autoplay Helper Banner -->
-      <button id="tapToSyncBtn" class="warn hidden" style="width:100%; margin-bottom:10px;">
-        ▶ Tap here to start & sync audio on this phone!
-      </button>
+      <div id="wakeHint" class="banner info hidden">
+        <span>Keep this screen on, or the music stops when the phone sleeps. Starting the server with <code>--https</code> lets the app do it for you.</span>
+        <button id="wakeHintClose" class="secondary small" type="button" title="Dismiss">✕</button>
+      </div>
 
-      <!-- Embedded YouTube Player + Controls -->
+      <div id="tapBanner" class="banner warn hidden">
+        <span id="tapBannerText">Sound hasn't started on this phone.</span>
+        <button id="tapBannerBtn" class="warn small" type="button">▶ Start here</button>
+      </div>
+
+      <div id="driftBanner" class="banner warn hidden">
+        <span id="driftBannerText">Out of sync</span>
+        <div class="banner-actions">
+          <button id="driftResyncBtn" class="warn small" type="button">Re-sync</button>
+          <button id="driftDismissBtn" class="secondary small" type="button" title="Dismiss">✕</button>
+        </div>
+      </div>
+
+      <!-- Now playing -->
       <div class="box">
         <div class="video-wrap" id="videoWrap">
-          <div id="ytPlaceholder">Paste a YouTube link above to start</div>
-          <div id="ytPlayer" class="hidden"></div>
+          <div id="ytPlayer"></div>
+          <div id="playerShield" class="shield"></div>
+          <div id="ytPlaceholder" class="placeholder">Paste a YouTube link below to start</div>
         </div>
-
-        <input type="range" id="seekBar" min="0" max="100" value="0" step="0.5" disabled />
-        <div class="time-row">
-          <span id="curTime">0:00</span>
-          <span id="durTime">0:00</span>
+        <div class="now-title" id="nowTitle"></div>
+        <input type="range" id="seekBar" min="0" max="0" value="0" step="0.5" disabled aria-label="Position" />
+        <div class="time-row"><span id="curTime">0:00</span><span id="durTime">0:00</span></div>
+        <div class="row controls">
+          <button id="playPauseBtn" class="green" type="button" disabled>▶ Play</button>
+          <button id="nextBtn" class="secondary" type="button" disabled>⏭ Next</button>
         </div>
-
-        <div class="row" style="margin-top:12px; margin-bottom:0;">
-          <button id="playBtn" class="green" style="flex:1;" disabled>▶ Play All</button>
-          <button id="pauseBtn" class="secondary" style="flex:1;" disabled>⏸ Pause</button>
-        </div>
+        <div class="status" id="syncStatus">Syncing clock…</div>
       </div>
 
-      <!-- Fine-Tune Hardware Sync -->
+      <!-- Add -->
+      <form class="box" id="addForm">
+        <input id="urlInput" type="text" placeholder="Paste a YouTube or YouTube Music link"
+               inputmode="url" autocomplete="off" aria-label="YouTube link" />
+        <div class="row add-actions">
+          <button id="playNowBtn" type="button">Play now</button>
+          <button id="queueBtn" type="button" class="secondary">Add to queue</button>
+        </div>
+      </form>
+
+      <!-- Up next -->
       <div class="box">
-        <div style="font-size:0.83rem; color:#94a3b8; margin-bottom:8px;">
-          Echo? Fine-tune this phone's offset:
-        </div>
-        <div class="nudge-row">
-          <button id="earlierBtn" class="secondary">−25 ms (Earlier)</button>
-          <strong id="nudgeLabel">0 ms</strong>
-          <button id="laterBtn" class="secondary">+25 ms (Later)</button>
-        </div>
-        <div class="row" style="margin-top:10px; margin-bottom:0;">
-          <button id="forceSyncBtn" class="secondary" style="flex:1; font-size:0.85rem;">
-            🎯 Snap to Sync Now
-          </button>
-          <button id="resyncClockBtn" class="secondary" style="flex:1; font-size:0.85rem;">
-            🔄 Re-Sync Clock
-          </button>
-        </div>
+        <h2>Up next <span id="queueCount" class="muted"></span></h2>
+        <ol id="queueList" class="list"></ol>
+        <div id="queueEmpty" class="muted">Nothing queued. Add links and they play one after another.</div>
       </div>
-    </div>
-  </div>
 
-  <!-- Official YouTube IFrame API -->
-  <script src="https://www.youtube.com/iframe_api"></script>
-  <script>
-    let ws = null;
-    let roomId = "PARTY";
-    let ytApiReady = false;
-    let player = null;
-    let playerReady = false;
-    let loadedVideoId = null;
+      <!-- Devices -->
+      <details class="box" id="devicesBox" open>
+        <summary><h2>Devices <span id="devicesSummary" class="muted"></span></h2></summary>
+        <ul id="devicesList" class="list devices"></ul>
+      </details>
 
-    let latestState = null;
-    let lastActionKey = null;
+      <!-- This phone -->
+      <details class="box" id="phoneBox">
+        <summary><h2>This phone <span id="phoneSummary" class="muted"></span></h2></summary>
 
-    // Clock sync & drift control
-    let clockOffsetMs = 0;
-    let clockSynced = false;
-    let manualNudgeMs = 0;
-    let pingSamples = [];
-    let isSeeking = false;
+        <label class="field" for="phoneName">Name</label>
+        <input id="phoneName" type="text" maxlength="40" autocomplete="off" />
 
-    let scheduledPlayTimer = null;
-    let rateResetTimer = null;
-    let rateCorrecting = false;
-    let lastHardSeekAt = 0;
+        <div class="field">Sounds late or early on this phone (for example on a Bluetooth speaker)? Shift it:</div>
+        <div class="nudge-row">
+          <button id="earlierBtn" class="secondary" type="button">− 25 ms</button>
+          <strong id="nudgeLabel">0 ms</strong>
+          <button id="laterBtn" class="secondary" type="button">+ 25 ms</button>
+        </div>
+        <div class="muted small-text">Earlier is −, later is +. Takes effect at the next re-sync.</div>
 
-    const $ = (id) => document.getElementById(id);
+        <button id="resyncBtn" class="secondary wide" type="button">🎯 Re-sync this phone now</button>
 
-    function localNow() { return performance.now(); }
-    function serverNow() { return localNow() + clockOffsetMs; }
+        <label class="check">
+          <input id="autoResyncToggle" type="checkbox" />
+          <span>Re-sync automatically when this phone drifts (may cause small skips)</span>
+        </label>
 
-    function formatTime(sec) {
-      if (!sec || isNaN(sec) || sec < 0) return "0:00";
-      const m = Math.floor(sec / 60);
-      const s = Math.floor(sec % 60).toString().padStart(2, "0");
-      return `${m}:${s}`;
-    }
+        <div class="muted small-text">
+          <span id="learnedText"></span>
+          <button id="resetLearnedBtn" class="link" type="button">Reset</button>
+        </div>
+      </details>
+    </section>
+  </main>
 
-    // Called automatically by YouTube API script
-    window.onYouTubeIframeAPIReady = () => {
-      ytApiReady = true;
-      if (latestState && latestState.video_id && !player) {
-        initPlayer(latestState.video_id);
-      }
-    };
-
-    function initPlayer(videoId) {
-      if (!ytApiReady || player) return;
-      loadedVideoId = videoId;
-      $("ytPlaceholder").classList.add("hidden");
-      $("ytPlayer").classList.remove("hidden");
-
-      player = new YT.Player("ytPlayer", {
-        videoId: videoId,
-        playerVars: {
-          playsinline: 1,       // Prevents iPhone from forcing fullscreen
-          rel: 0,
-          modestbranding: 1,
-          controls: 1,
-          disablekb: 1
-        },
-        events: {
-          onReady: () => {
-            playerReady = true;
-            enablePlayerButtons();
-            if (latestState) applyRoomState(latestState, true);
-          },
-          onStateChange: onPlayerStateChange,
-          onError: (e) => {
-            if (e.data === 101 || e.data === 150) {
-              $("driftStatus").textContent = "❌ Owner disabled embedding on this video. Try a lyric/audio upload!";
-            } else {
-              $("driftStatus").textContent = `❌ YouTube player error (code ${e.data})`;
-            }
-          }
-        }
-      });
-    }
-
-    function onPlayerStateChange(event) {
-      const st = event.data;
-      if (st === YT.PlayerState.PLAYING) {
-        $("tapToSyncBtn").classList.add("hidden");
-        const dur = player.getDuration();
-        if (dur > 0) {
-          $("seekBar").max = dur;
-          $("durTime").textContent = formatTime(dur);
-        }
-      }
-    }
-
-    function enablePlayerButtons() {
-      $("playBtn").disabled = false;
-      $("pauseBtn").disabled = false;
-      $("seekBar").disabled = false;
-    }
-
-    // Expected video position (in seconds) right now according to server clock
-    function getExpectedPos(state = latestState) {
-      if (!state) return 0;
-      if (!state.is_playing) return state.pause_offset;
-      // Negative manualNudgeMs makes this phone play slightly earlier (+pos); positive delays it (-pos)
-      const elapsedSec = (serverNow() - state.start_server_time - manualNudgeMs) / 1000;
-      return Math.max(0, state.pause_offset + elapsedSec);
-    }
-
-    // 1. Join Room
-    $("joinBtn").addEventListener("click", () => {
-      roomId = ($("roomInput").value || "PARTY").trim().toUpperCase();
-      try {
-        if ("wakeLock" in navigator) navigator.wakeLock.request("screen").catch(() => {});
-      } catch (e) {}
-
-      $("joinSection").classList.add("hidden");
-      $("roomSection").classList.remove("hidden");
-      connectWebSocket();
-    });
-
-    function connectWebSocket() {
-      const proto = location.protocol === "https:" ? "wss" : "ws";
-      ws = new WebSocket(`${proto}://${location.host}/ws/${encodeURIComponent(roomId)}`);
-
-      ws.onopen = () => {
-        runClockSync();
-        setInterval(runClockSync, 30000);
-      };
-
-      ws.onmessage = (event) => {
-        const msg = JSON.parse(event.data);
-        if (msg.type === "pong") {
-          handlePong(msg);
-        } else if (msg.type === "state") {
-          handleStateUpdate(msg);
-        } else if (msg.type === "error") {
-          alert(msg.message);
-        }
-      };
-
-      ws.onclose = () => {
-        $("syncStatus").textContent = "❌ Disconnected. Refresh to reconnect.";
-      };
-    }
-
-    // 2. Mini-NTP Clock Sync
-    function sendPing() {
-      if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ type: "ping", t0: localNow() }));
-      }
-    }
-
-    function runClockSync() {
-      if (!ws || ws.readyState !== WebSocket.OPEN) return;
-      pingSamples = [];
-      sendPing();
-      let count = 1;
-      const timer = setInterval(() => {
-        if (count >= 8 || !ws || ws.readyState !== WebSocket.OPEN) {
-          clearInterval(timer);
-          return;
-        }
-        sendPing();
-        count++;
-      }, 100);
-    }
-
-    function handlePong({ t0, t1, t2 }) {
-      const t3 = localNow();
-      const rtt = (t3 - t0) - (t2 - t1);
-      const offset = ((t1 - t0) + (t2 - t3)) / 2;
-      pingSamples.push({ rtt, offset });
-
-      const sorted = [...pingSamples].sort((a, b) => a.rtt - b.rtt);
-      const best = sorted.slice(0, Math.max(1, Math.ceil(sorted.length / 2)));
-      clockOffsetMs = best.reduce((acc, s) => acc + s.offset, 0) / best.length;
-      const avgRtt = best.reduce((acc, s) => acc + s.rtt, 0) / best.length;
-
-      $("syncStatus").textContent = `✅ Clock synced (ping: ${avgRtt.toFixed(1)} ms)`;
-
-      if (!clockSynced && pingSamples.length >= 3) {
-        clockSynced = true;
-        if (playerReady && latestState) {
-          applyRoomState(latestState, true);
-        }
-      }
-    }
-
-    // 3. Apply Server State to YouTube Player
-    function clearTimers() {
-      if (scheduledPlayTimer) { clearTimeout(scheduledPlayTimer); scheduledPlayTimer = null; }
-      if (rateResetTimer) { clearTimeout(rateResetTimer); rateResetTimer = null; }
-      rateCorrecting = false;
-      if (playerReady && player) {
-        try { player.setPlaybackRate(1); } catch (e) {}
-      }
-    }
-
-    function handleStateUpdate(state) {
-      latestState = state;
-      $("roomBadge").textContent = `Room: ${roomId} • ${state.clients_count} device(s)`;
-
-      if (!state.video_id) return;
-
-      // Lazy-create YouTube player when first video arrives
-      if (!player) {
-        if (ytApiReady) initPlayer(state.video_id);
-        return;
-      }
-
-      if (!playerReady) return;
-
-      // Switch video if changed
-      if (state.video_id !== loadedVideoId) {
-        clearTimers();
-        loadedVideoId = state.video_id;
-        lastActionKey = null;
-        player.cueVideoById(state.video_id, state.pause_offset);
-        $("driftStatus").textContent = "📺 Video loaded! Press Play All.";
-        enablePlayerButtons();
-      }
-
-      applyRoomState(state, false);
-    }
-
-    function applyRoomState(state, force = false) {
-      if (!playerReady || !clockSynced || !state.video_id) return;
-
-      const key = `${state.video_id}|${state.is_playing}|${state.start_server_time}|${state.pause_offset}`;
-      if (!force && key === lastActionKey) return;
-      lastActionKey = key;
-
-      clearTimers();
-
-      if (!state.is_playing) {
-        player.pauseVideo();
-        player.seekTo(state.pause_offset, true);
-        $("seekBar").value = state.pause_offset;
-        $("curTime").textContent = formatTime(state.pause_offset);
-        $("tapToSyncBtn").classList.add("hidden");
-        $("driftStatus").textContent = `⏸ Paused at ${formatTime(state.pause_offset)}`;
-        return;
-      }
-
-      // Playing state: schedule exact start or jump right in!
-      const delayMs = state.start_server_time - serverNow() + manualNudgeMs;
-
-      if (delayMs > 180) {
-        // Pre-seek while paused, then fire playVideo() ~150ms early to cover YouTube startup lag
-        player.seekTo(state.pause_offset, true);
-        $("driftStatus").textContent = `⏳ Starting in ${(delayMs / 1000).toFixed(2)}s...`;
-        scheduledPlayTimer = setTimeout(() => {
-          player.unMute();
-          player.playVideo();
-          lastHardSeekAt = localNow();
-          checkAutoplayBlocked();
-        }, Math.max(0, delayMs - 150));
-      } else {
-        // Already playing (late joiner or immediate resync)
-        const targetPos = getExpectedPos(state) + 0.22; // +220ms lead for buffer latency
-        player.unMute();
-        player.seekTo(targetPos, true);
-        player.playVideo();
-        lastHardSeekAt = localNow();
-        checkAutoplayBlocked();
-      }
-    }
-
-    // Detect if iOS/Android blocked remote autoplay and show 1-tap button
-    function checkAutoplayBlocked() {
-      setTimeout(() => {
-        if (!latestState || !latestState.is_playing || !playerReady) return;
-        const st = player.getPlayerState();
-        if (st !== YT.PlayerState.PLAYING && st !== YT.PlayerState.BUFFERING) {
-          $("tapToSyncBtn").classList.remove("hidden");
-        }
-      }, 1400);
-    }
-
-    // 4. Continuous Drift Monitor & Smooth Catch-up (Runs every 500ms)
-    setInterval(() => {
-      if (!playerReady || !clockSynced || !latestState || !latestState.is_playing) return;
-
-      const st = player.getPlayerState();
-      const expected = getExpectedPos();
-      const dur = player.getDuration();
-
-      // Update seek bar UI
-      if (!isSeeking && dur > 0) {
-        $("seekBar").max = dur;
-        $("durTime").textContent = formatTime(dur);
-        $("seekBar").value = Math.min(dur, expected);
-        $("curTime").textContent = formatTime(expected);
-      }
-
-      // Don't adjust while still waiting for future scheduled start
-      if (scheduledPlayTimer) return;
-
-      // If mobile paused/blocked it, remind user to tap
-      if (st === YT.PlayerState.UNSTARTED || st === YT.PlayerState.CUED || st === YT.PlayerState.PAUSED) {
-        if (localNow() - lastHardSeekAt > 1500) {
-          $("tapToSyncBtn").classList.remove("hidden");
-        }
-        return;
-      }
-
-      if (st !== YT.PlayerState.PLAYING || rateCorrecting) return;
-
-      const actual = player.getCurrentTime();
-      const driftMs = (actual - expected) * 1000; // + = ahead, - = behind
-
-      $("driftStatus").textContent = `🎵 Playing • Drift: ${driftMs >= 0 ? "+" : ""}${driftMs.toFixed(0)} ms`;
-
-      // Zone 1: Big drift (> 450ms) -> Hard seek (max once every 3s)
-      if (Math.abs(driftMs) > 450 && localNow() - lastHardSeekAt > 3000) {
-        lastHardSeekAt = localNow();
-        player.seekTo(expected + 0.22, true);
-        $("driftStatus").textContent = `⚡ Snapping sync (was ${driftMs.toFixed(0)}ms off)...`;
-      }
-      // Zone 2: Medium drift (65ms–450ms) -> Smooth 1.25x / 0.75x micro-catchup (no buffering!)
-      else if (Math.abs(driftMs) > 65 && localNow() - lastHardSeekAt > 1800) {
-        rateCorrecting = true;
-        const rate = driftMs < 0 ? 1.25 : 0.75;
-        // At 1.25x or 0.75x, video shifts by 0.25ms per 1ms of wall time
-        const durationMs = Math.min(1400, Math.max(150, Math.abs(driftMs) / 0.25));
-        try {
-          player.setPlaybackRate(rate);
-        } catch (e) {}
-
-        $("driftStatus").textContent = `🔧 Fine-syncing (${rate}x for ${durationMs.toFixed(0)}ms)...`;
-        rateResetTimer = setTimeout(() => {
-          try { player.setPlaybackRate(1); } catch (e) {}
-          rateCorrecting = false;
-        }, durationMs);
-      }
-    }, 500);
-
-    // 5. UI Controls
-    $("loadBtn").addEventListener("click", () => {
-      const url = $("ytUrlInput").value.trim();
-      if (!url) return alert("Paste a YouTube link first!");
-      ws?.send(JSON.stringify({ type: "load_video", url }));
-    });
-
-    $("playBtn").addEventListener("click", () => {
-      // Unlock this device's YouTube player inside the user tap
-      if (playerReady && player) {
-        try { player.unMute(); } catch (e) {}
-      }
-      ws?.send(JSON.stringify({ type: "play" }));
-    });
-
-    $("pauseBtn").addEventListener("click", () => {
-      ws?.send(JSON.stringify({ type: "pause" }));
-    });
-
-    $("tapToSyncBtn").addEventListener("click", () => {
-      $("tapToSyncBtn").classList.add("hidden");
-      if (playerReady && latestState && latestState.is_playing) {
-        clearTimers();
-        const targetPos = getExpectedPos() + 0.22;
-        player.unMute();
-        player.seekTo(targetPos, true);
-        player.playVideo();
-        lastHardSeekAt = localNow();
-      }
-    });
-
-    $("forceSyncBtn").addEventListener("click", () => {
-      if (playerReady && latestState && latestState.is_playing) {
-        clearTimers();
-        player.unMute();
-        player.seekTo(getExpectedPos() + 0.22, true);
-        player.playVideo();
-        lastHardSeekAt = localNow();
-      }
-    });
-
-    $("seekBar").addEventListener("input", () => {
-      isSeeking = true;
-      $("curTime").textContent = formatTime(parseFloat($("seekBar").value));
-    });
-
-    $("seekBar").addEventListener("change", () => {
-      isSeeking = false;
-      ws?.send(JSON.stringify({ type: "seek", position: parseFloat($("seekBar").value) }));
-    });
-
-    function updateNudge(deltaMs) {
-      manualNudgeMs += deltaMs;
-      $("nudgeLabel").textContent = `${manualNudgeMs >= 0 ? "+" : ""}${manualNudgeMs} ms`;
-    }
-
-    $("earlierBtn").addEventListener("click", () => updateNudge(-25));
-    $("laterBtn").addEventListener("click", () => updateNudge(25));
-    $("resyncClockBtn").addEventListener("click", () => {
-      clockSynced = false;
-      runClockSync();
-    });
-  </script>
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 </body>
 </html>

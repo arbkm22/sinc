@@ -1,161 +1,293 @@
+"""SyncSpeaker: play one YouTube video in sync across phones on the same Wi-Fi.
+
+Run with `python main.py` (add `--https` so phones can keep their screens awake).
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import io
+import logging
 import re
-import time
 import socket
 from pathlib import Path
-from typing import Dict, Set
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse
+import segno
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, Response
+from fastapi.staticfiles import StaticFiles
 
-app = FastAPI()
+from sinc import protocol as p
+from sinc.room import Client, Room, RoomError, RoomRegistry, now_ms
+from sinc.youtube import VideoUnavailable, extract_youtube_id, lookup_video
+
+log = logging.getLogger("syncspeaker")
 
 BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"
-STATIC_DIR.mkdir(exist_ok=True)
+INDEX_HTML = STATIC_DIR / "index.html"
 
-YOUTUBE_REGEX = re.compile(
-    r"(?:youtube\.com/(?:watch\?.*v=|embed/|shorts/|live/)|youtu\.be/)([A-Za-z0-9_-]{11})"
-)
+SEND_TIMEOUT_S = 2.0
+DEVICES_INTERVAL_MS = 1000.0
+NO_CACHE = {"Cache-Control": "no-cache"}
 
-
-def extract_youtube_id(text: str) -> str | None:
-    text = text.strip()
-    if re.fullmatch(r"[A-Za-z0-9_-]{11}", text):
-        return text
-    match = YOUTUBE_REGEX.search(text)
-    return match.group(1) if match else None
+app = FastAPI(title="SyncSpeaker")
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+registry = RoomRegistry()
 
 
-class Room:
-    def __init__(self):
-        self.clients: Set[WebSocket] = set()
-        self.video_id: str | None = None
-        self.is_playing: bool = False
-        self.start_server_time: float = 0.0  # ms since epoch
-        self.pause_offset: float = 0.0       # seconds into video
-
-    def to_dict(self):
-        return {
-            "type": "state",
-            "video_id": self.video_id,
-            "is_playing": self.is_playing,
-            "start_server_time": self.start_server_time,
-            "pause_offset": self.pause_offset,
-            "clients_count": len(self.clients),
-        }
-
-    async def broadcast(self, message: dict):
-        dead = []
-        for ws in list(self.clients):
-            try:
-                await ws.send_json(message)
-            except Exception:
-                dead.append(ws)
-        for ws in dead:
-            self.clients.discard(ws)
+@app.middleware("http")
+async def revalidate_static(request: Request, call_next):
+    # Phones otherwise keep running an old copy of the app's JavaScript after an update.
+    response = await call_next(request)
+    if request.url.path.startswith("/static/"):
+        response.headers.setdefault("Cache-Control", "no-cache")
+    return response
 
 
-rooms: Dict[str, Room] = {}
-
-
-def get_room(room_id: str) -> Room:
-    room_id = room_id.strip().upper() or "PARTY"
-    if room_id not in rooms:
-        rooms[room_id] = Room()
-    return rooms[room_id]
-
-
-def now_ms() -> float:
-    return time.time() * 1000.0
-
+# ---------- pages ----------
 
 @app.get("/")
 async def index():
-    return FileResponse(STATIC_DIR / "index.html")
+    return FileResponse(INDEX_HTML, headers=NO_CACHE)
 
 
-@app.websocket("/ws/{room_id}")
-async def websocket_endpoint(websocket: WebSocket, room_id: str):
-    await websocket.accept()
-    room = get_room(room_id)
-    room.clients.add(websocket)
+@app.get("/r/{room_code}")
+async def room_page(room_code: str):
+    return FileResponse(INDEX_HTML, headers=NO_CACHE)
 
-    await room.broadcast(room.to_dict())
 
+def get_local_ip() -> str:
+    """This computer's address on the local network (no packets are sent)."""
     try:
-        while True:
-            data = await websocket.receive_json()
-            msg_type = data.get("type")
-
-            # 1. Clock Sync Ping
-            if msg_type == "ping":
-                t1 = now_ms()
-                await websocket.send_json({
-                    "type": "pong",
-                    "t0": data["t0"],
-                    "t1": t1,
-                    "t2": now_ms(),
-                })
-
-            # 2. Load a YouTube Video
-            elif msg_type == "load_video":
-                vid = extract_youtube_id(data.get("url", ""))
-                if vid:
-                    room.video_id = vid
-                    room.is_playing = False
-                    room.pause_offset = 0.0
-                    room.start_server_time = 0.0
-                    await room.broadcast(room.to_dict())
-                else:
-                    await websocket.send_json({
-                        "type": "error",
-                        "message": "Invalid YouTube link. Please paste a valid YouTube URL.",
-                    })
-
-            # 3. Play (scheduled 1.2s ahead so all phones start together)
-            elif msg_type == "play":
-                if room.video_id and not room.is_playing:
-                    room.is_playing = True
-                    room.start_server_time = now_ms() + 1200.0
-                    await room.broadcast(room.to_dict())
-
-            # 4. Pause
-            elif msg_type == "pause":
-                if room.is_playing:
-                    elapsed = (now_ms() - room.start_server_time) / 1000.0
-                    room.pause_offset = max(0.0, room.pause_offset + elapsed)
-                    room.is_playing = False
-                    await room.broadcast(room.to_dict())
-
-            # 5. Seek
-            elif msg_type == "seek":
-                new_pos = max(0.0, float(data.get("position", 0.0)))
-                room.pause_offset = new_pos
-                if room.is_playing:
-                    room.start_server_time = now_ms() + 800.0
-                await room.broadcast(room.to_dict())
-
-    except WebSocketDisconnect:
-        room.clients.discard(websocket)
-        await room.broadcast(room.to_dict())
-
-
-def get_local_ip():
-    try:
-        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        s.connect(("8.8.8.8", 80))
-        ip = s.getsockname()[0]
-        s.close()
-        return ip
-    except Exception:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("8.8.8.8", 80))
+            return s.getsockname()[0]
+    except OSError:
         return "127.0.0.1"
 
 
-if __name__ == "__main__":
+def join_url(request: Request, code: str) -> str:
+    """Link other phones can open. If this page was opened as localhost, use
+    the computer's network address instead, which phones can reach."""
+    host = request.url.hostname or "localhost"
+    if host in ("localhost", "127.0.0.1", "::1"):
+        host = get_local_ip()
+    if ":" in host:
+        host = f"[{host}]"
+    port = request.url.port
+    netloc = host if port is None else f"{host}:{port}"
+    return f"{request.url.scheme}://{netloc}/r/{code}"
+
+
+def _room_code_or_404(room_code: str) -> str:
+    code = RoomRegistry.normalize(room_code)
+    if code is None:
+        raise HTTPException(status_code=404, detail="Invalid room code")
+    return code
+
+
+@app.get("/r/{room_code}/invite")
+async def room_invite(room_code: str, request: Request):
+    code = _room_code_or_404(room_code)
+    return {"room": code, "url": join_url(request, code)}
+
+
+@app.get("/r/{room_code}/qr.svg")
+async def room_qr(room_code: str, request: Request):
+    code = _room_code_or_404(room_code)
+    buffer = io.BytesIO()
+    segno.make(join_url(request, code), error="m").save(
+        buffer, kind="svg", scale=8, border=2, dark="#0f172a", light="#ffffff"
+    )
+    return Response(buffer.getvalue(), media_type="image/svg+xml", headers={"Cache-Control": "no-store"})
+
+
+# ---------- sending ----------
+
+def drop_client(room: Room, client: Client) -> None:
+    if room.remove_client(client, now_ms()):
+        asyncio.create_task(close_quietly(client, 1011))
+        schedule_devices(room)
+
+
+async def close_quietly(client: Client, code: int) -> None:
+    try:
+        await client.ws.close(code=code)
+    except Exception:
+        pass
+
+
+async def broadcast(room: Room, message: dict) -> None:
+    clients = list(room.clients.values())
+    results = await asyncio.gather(
+        *(c.send(message, timeout=SEND_TIMEOUT_S) for c in clients), return_exceptions=True
+    )
+    for client, result in zip(clients, results):
+        if isinstance(result, Exception):
+            drop_client(room, client)
+
+
+def schedule_devices(room: Room) -> None:
+    """Send the device list at most once a second: phones report every 2s."""
+    if room.devices_task is not None and not room.devices_task.done():
+        return
+    wait_ms = max(0.0, DEVICES_INTERVAL_MS - (now_ms() - room.last_devices_at))
+    room.devices_task = asyncio.create_task(_send_devices(room, wait_ms / 1000.0))
+
+
+async def _send_devices(room: Room, delay_s: float) -> None:
+    if delay_s > 0:
+        await asyncio.sleep(delay_s)
+    room.last_devices_at = now_ms()
+    await broadcast(room, room.devices_message())
+
+
+# ---------- WebSocket ----------
+
+def clean_name(name: str) -> str:
+    return re.sub(r"\s+", " ", re.sub(r"[\x00-\x1f\x7f]", "", name)).strip()[:40]
+
+
+async def handle(room: Room, client: Client, msg: p.ClientMessage) -> None:
+    now = now_ms()
+    changed = False
+
+    match msg:
+        case p.Ping():
+            t1 = now_ms()
+            await client.send({"type": "pong", "t0": msg.t0, "t1": t1, "t2": now_ms()})
+            return
+
+        case p.Hello():
+            stale = room.identify(client, msg.device_id, clean_name(msg.name) or "Device")
+            for old in stale:
+                asyncio.create_task(close_quietly(old, 4001))  # replaced by this connection
+            schedule_devices(room)
+            return
+
+        case p.Rename():
+            client.name = clean_name(msg.name) or client.name
+            schedule_devices(room)
+            return
+
+        case p.Report():
+            client.report = msg.model_dump(exclude={"type"})
+            schedule_devices(room)
+            return
+
+        case p.Load() | p.QueueAdd():
+            video_id = extract_youtube_id(msg.url)
+            if video_id is None:
+                raise RoomError("That doesn't look like a YouTube link.")
+            try:
+                info = await lookup_video(video_id)
+            except VideoUnavailable as err:
+                raise RoomError(str(err)) from None
+            now = now_ms()  # the lookup took a moment
+            if isinstance(msg, p.Load):
+                changed = room.load(info.video_id, info.title, now)
+            else:
+                changed = room.queue_add(info.video_id, info.title, now)
+
+        case p.QueueRemove():
+            changed = room.queue_remove(msg.item_id)
+        case p.QueuePlay():
+            changed = room.queue_play(msg.item_id, now)
+        case p.Next():
+            changed = room.next(now)
+        case p.Play():
+            changed = room.play(now, msg.position)
+        case p.Pause():
+            changed = room.pause(now)
+        case p.Seek():
+            changed = room.seek(msg.position, now)
+        case p.Ended():
+            changed = room.ended(msg.item_id, now)
+        case p.Meta():
+            changed = room.set_meta(msg.video_id, msg.duration, msg.title)
+
+    if changed:
+        await broadcast(room, room.state_message())
+
+
+@app.websocket("/ws/{room_code}")
+async def websocket_endpoint(websocket: WebSocket, room_code: str):
+    await websocket.accept()
+    code = RoomRegistry.normalize(room_code)
+    if code is None:
+        await websocket.send_json({"type": "error", "message": "Invalid room code."})
+        await websocket.close(code=4400)
+        return
+
+    room = registry.get(code, now_ms())
+    client = Client(ws=websocket)
+    room.add_client(client)
+    try:
+        await client.send({"type": "welcome", "client_id": client.id, "room": code})
+        await client.send(room.state_message())
+        schedule_devices(room)
+
+        while True:
+            message = await websocket.receive()
+            if message["type"] == "websocket.disconnect":
+                break
+            raw = message.get("text") or message.get("bytes") or b""
+            try:
+                await handle(room, client, p.parse_message(raw))
+            except p.BadMessage as err:
+                await client.send({"type": "error", "message": f"Bad message ({err})."})
+            except RoomError as err:
+                await client.send({"type": "error", "message": str(err)})
+            except (WebSocketDisconnect, RuntimeError):
+                raise
+            except Exception:
+                log.exception("Error handling a message in room %s", code)
+                await client.send({"type": "error", "message": "Server error. Try again."})
+    except (WebSocketDisconnect, RuntimeError, OSError, asyncio.TimeoutError):
+        pass
+    finally:
+        # Always leave the room, whatever went wrong, so no ghost devices stay listed.
+        if room.remove_client(client, now_ms()):
+            schedule_devices(room)
+
+
+# ---------- command line ----------
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="SyncSpeaker server")
+    parser.add_argument("--host", default="0.0.0.0", help="address to listen on (default: all)")
+    parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument("--https", action="store_true", help="serve over HTTPS with a self-signed certificate")
+    parser.add_argument("--cert", help="certificate file (e.g. from mkcert); implies HTTPS")
+    parser.add_argument("--key", help="private key file for --cert")
+    args = parser.parse_args()
+
     import uvicorn
+
     ip = get_local_ip()
+    ssl: dict[str, str] = {}
+    if args.cert or args.key:
+        if not (args.cert and args.key):
+            parser.error("--cert and --key must be given together")
+        ssl = {"ssl_certfile": args.cert, "ssl_keyfile": args.key}
+    elif args.https:
+        from sinc.certs import ensure_self_signed
+
+        cert, key = ensure_self_signed(BASE_DIR / "certs", ip)
+        ssl = {"ssl_certfile": str(cert), "ssl_keyfile": str(key)}
+
+    scheme = "https" if ssl else "http"
     print("\n==========================================")
-    print(f" Local PC URL:     http://localhost:8000")
-    print(f" Open on Phones:   http://{ip}:8000")
-    print("==========================================\n")
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    print(f" On this computer:  {scheme}://localhost:{args.port}")
+    print(f" On phones:         {scheme}://{ip}:{args.port}")
+    if args.https and not args.cert:
+        print(" (Phones will warn about the certificate once: choose")
+        print("  'Show details' / 'Advanced' and continue to the site.)")
+    print("==========================================\n", flush=True)
+    uvicorn.run(app, host=args.host, port=args.port, ws_max_size=65536, **ssl)
+
+
+if __name__ == "__main__":
+    main()
